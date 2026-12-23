@@ -18,3 +18,47 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  init-topics:
+    image: confluentinc/cp-kafka:7.9.0
+    container_name: init-topics
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["kafka-topics", "--bootstrap-server", "kafka:29092", "--create", "--if-not-exists",
+                 "--topic", "payments", "--partitions", "3", "--replication-factor", "1"]
+    restart: "no"
+
+  producer:
+    build: ./apps/payment-producer
+    container_name: payment-producer
+    environment:
+      KAFKA_BOOTSTRAP: kafka:29092
+      EVENTS_PER_SECOND: "5"
+    depends_on:
+      init-topics:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  analytics:
+    build: ./apps/payment-analytics
+    container_name: payment-analytics
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_BOOTSTRAP: kafka:29092
+    depends_on:
+      init-topics:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  kafka-data:
